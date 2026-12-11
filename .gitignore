@@ -1,84 +1,20 @@
-# ====== BACKEND ======
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
+# Gradle / Android
+.gradle/
 build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-# Apenas lib/ na raiz do repo (packaging Python). NÃO usar "lib/" solto:
-# isso ignorava app/lib/ e o GitHub Actions não recebia o main.dart.
-/lib/
-backend/lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
+local.properties
+captures/
+*.iml
+.idea/
+.externalNativeBuild/
+.cxx/
 
-# Virtual environments
-backend/venv/
-backend/.venv/
-backend/env/
-backend/.env
-.env
-
-# Temporary downloads
-backend/temp/
-backend/tmp/
-backend/cookies.txt
-cookies.txt
-*.mp4
-*.webm
-*.mp3
-*.m4a
-
-# ====== FLUTTER / DART ======
-.dart_tool/
-.packages
-.pub/
-build/
-.flutter-plugins
-.flutter-plugins-dependencies
-.pub-cache/
-doc/api/
-ios/Flutter/.last_build_id
-
-# Android
-**/android/.gradle/
-**/android/local.properties
-**/android/app/release/
-**/android/app/debug/
-**/android/app/profile/
-**/android/build/
-**/android/captures/
-**/android/app/*.iml
-**/android/*.iml
-**/android/app/SignInConfig.json
+# Chaves e arquivos gerados: nunca no repositório
+*.jks
+*.keystore
 *.apk
 *.aab
+cookies.txt
 
-# iOS
-**/ios/.symlinks/
-**/ios/plugins/
-**/ios/Pods/
-**/ios/Runner.xcworkspace/
-**/ios/Runner.xcodeproj/project.xcworkspace/
-**/ios/Runner.xcodeproj/xcuserdata/
-
-# ====== IDE ======
-.idea/
-.vscode/
-*.swp
-*.swo
-*~
+# Sistema
 .DS_Store
 Thumbs.db

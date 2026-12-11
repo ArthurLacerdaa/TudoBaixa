@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Seta para baixo entrando numa bandeja -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M50,30h8v24l8.5,-8.5 5.7,5.7L54,69.4 35.8,51.2l5.7,-5.7L50,54z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M32,66h8v6h28v-6h8v14H32z" />
+</vector>
