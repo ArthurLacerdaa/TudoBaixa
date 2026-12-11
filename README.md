@@ -30,8 +30,12 @@ A ideia principal: juntar um monte de links e deixar baixando.
 - O download roda no **WorkManager**: continua com a tela desligada, mostra o progresso na notificação,
   pode ser cancelado e espera a internet voltar se cair.
 - Vídeo: melhor qualidade até 1080p, em MP4. Áudio: MP3 na melhor qualidade.
-- **⋮ → Atualizar o motor** baixa a versão mais nova do yt-dlp. Quando um site muda e o download para
-  de funcionar, normalmente é só isso.
+- **O motor se atualiza sozinho** uma vez por dia (e na hora, se um download falhar), baixando o yt-dlp
+  direto das releases do GitHub. Não usa a API do GitHub, que limita 60 consultas por hora por IP e
+  falhava na internet do celular. Se a versão nova não rodar no aparelho, volta para a anterior.
+  Também dá para forçar em **⋮ → Atualizar o motor**.
+- Se um download falhar, ele atualiza o motor e tenta mais uma vez por outro caminho. Em **Detalhes**
+  dá para ver e copiar o erro completo.
 
 ## Instalar
 

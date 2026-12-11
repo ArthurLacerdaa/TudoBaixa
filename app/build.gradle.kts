@@ -16,8 +16,8 @@ android {
         applicationId = "app.salvai"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     signingConfigs {
@@ -70,6 +70,10 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
     // Lê o texto dos prints no próprio aparelho (modelo embutido, funciona sem internet)
     implementation("com.google.mlkit:text-recognition:16.0.1")
+
+    // Capas dos vídeos na lista
+    implementation("io.coil-kt.coil3:coil-compose:3.0.4")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
 
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")

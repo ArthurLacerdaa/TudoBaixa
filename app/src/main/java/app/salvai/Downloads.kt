@@ -42,6 +42,8 @@ const val CHAVE_ETA = "eta"
 const val CHAVE_URI = "uri"
 const val CHAVE_ERRO = "erro"
 const val CHAVE_TIPO = "tipo"
+const val CHAVE_CAPA = "capa"
+const val CHAVE_ERRO_BRUTO = "erro_bruto"
 
 const val PREFIXO_ORDEM = "ordem:"
 const val CHAVE_NA_FILA = "na_fila"
@@ -73,6 +75,7 @@ class BaixarWorker(contexto: Context, params: WorkerParameters) : CoroutineWorke
     private val notificacaoId = id.hashCode()
     private val nm = contexto.getSystemService(NotificationManager::class.java)
     private var titulo: String? = null
+    private var capa: String? = null
     private var ultimoAviso = 0L
 
     override suspend fun getForegroundInfo() = infoPrimeiroPlano("Preparando…", 0, true)
@@ -90,7 +93,18 @@ class BaixarWorker(contexto: Context, params: WorkerParameters) : CoroutineWorke
         val pasta = File(applicationContext.cacheDir, "baixando/$id").apply { mkdirs() }
         return try {
             Motor.esperar()
-            executar(url, soAudio, pasta)
+            try {
+                executar(url, soAudio, pasta, alternativo = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (primeira: Throwable) {
+                // Quase sempre é o site que mudou: atualiza o motor e tenta mais uma vez,
+                // pedindo o vídeo ao YouTube por outro caminho (outros "clientes")
+                if (naoAdiantaTentar(primeira)) throw primeira
+                runCatching { Motor.atualizar(applicationContext) }
+                pasta.listFiles()?.forEach { it.deleteRecursively() }
+                executar(url, soAudio, pasta, alternativo = true)
+            }
             val arquivo = pasta.listFiles()
                 ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
                 ?.maxByOrNull { it.length() }
@@ -101,7 +115,7 @@ class BaixarWorker(contexto: Context, params: WorkerParameters) : CoroutineWorke
             Result.success(
                 workDataOf(
                     CHAVE_TITULO to nome, CHAVE_URI to uri.toString(),
-                    CHAVE_TIPO to tipoMime(arquivo), CHAVE_AUDIO to soAudio,
+                    CHAVE_TIPO to tipoMime(arquivo), CHAVE_AUDIO to soAudio, CHAVE_CAPA to capa,
                 )
             )
         } catch (e: CancellationException) {
@@ -110,7 +124,9 @@ class BaixarWorker(contexto: Context, params: WorkerParameters) : CoroutineWorke
             Result.failure(
                 workDataOf(
                     CHAVE_ERRO to mensagemDeErro(e), CHAVE_TITULO to titulo,
-                    CHAVE_URL to url, CHAVE_AUDIO to soAudio,
+                    CHAVE_URL to url, CHAVE_AUDIO to soAudio, CHAVE_CAPA to capa,
+                    // O erro completo, para copiar e mostrar a quem for consertar
+                    CHAVE_ERRO_BRUTO to (e.message ?: e.toString()).takeLast(3000),
                 )
             )
         } finally {
@@ -118,7 +134,7 @@ class BaixarWorker(contexto: Context, params: WorkerParameters) : CoroutineWorke
         }
     }
 
-    private suspend fun executar(url: String, soAudio: Boolean, pasta: File) = withContext(Dispatchers.IO) {
+    private suspend fun executar(url: String, soAudio: Boolean, pasta: File, alternativo: Boolean) = withContext(Dispatchers.IO) {
         val pedido = YoutubeDLRequest(url).apply {
             addOption("-o", "${pasta.absolutePath}/%(title).70B [%(id)s].%(ext)s")
             addOption("--no-playlist")
@@ -126,6 +142,10 @@ class BaixarWorker(contexto: Context, params: WorkerParameters) : CoroutineWorke
             addOption("--trim-filenames", 120)
             // Imprime o título antes de baixar, para mostrar na notificação
             addOption("--print", "before_dl:TITULO %(title)s")
+            addOption("--print", "before_dl:CAPA %(thumbnail)s")
+            addOption("--retries", 5)
+            addOption("--fragment-retries", 10)
+            if (alternativo) addOption("--extractor-args", "youtube:player_client=default,tv,web_safari,mweb")
             addOption("--no-simulate")
             addOption("--newline")
             if (soAudio) {
@@ -143,6 +163,7 @@ class BaixarWorker(contexto: Context, params: WorkerParameters) : CoroutineWorke
         val tarefa = async {
             YoutubeDL.getInstance().execute(pedido, processo) { progresso, eta, linha ->
                 if (linha.startsWith("TITULO ")) titulo = linha.removePrefix("TITULO ").trim()
+                if (linha.startsWith("CAPA http")) capa = linha.removePrefix("CAPA ").trim()
                 informar(progresso, eta)
             }
         }
@@ -164,6 +185,7 @@ class BaixarWorker(contexto: Context, params: WorkerParameters) : CoroutineWorke
                 .putInt(CHAVE_PROGRESSO, pct)
                 .putLong(CHAVE_ETA, eta)
                 .putString(CHAVE_TITULO, titulo)
+                .putString(CHAVE_CAPA, capa)
                 .build()
         )
         val texto = if (pct >= 100) "Juntando áudio e vídeo…" else "$pct%" + (if (eta > 0) " · falta ${eta}s" else "")
@@ -263,10 +285,19 @@ private suspend fun salvarNaGaleria(contexto: Context, arquivo: File, audio: Boo
         }
     }
 
+/** Erros em que tentar de novo não muda nada: link errado, conteúdo privado, sem internet. */
+private fun naoAdiantaTentar(e: Throwable): Boolean {
+    val t = e.message ?: return false
+    return listOf("Unsupported URL", "404", "Private video", "Unable to resolve host", "No space", "truncated")
+        .any { it in t }
+}
+
 /** Traduz os erros mais comuns do yt-dlp para algo que dá para entender. */
 fun mensagemDeErro(e: Throwable): String {
     val t = (e.message ?: e.toString())
     return when {
+        "Sign in to confirm" in t || "not a bot" in t ->
+            "O YouTube desconfiou que é um robô. Tente de novo daqui a pouco ou troque de rede (Wi-Fi ↔ dados)."
         "Unsupported URL" in t || "404" in t || "Unable to download webpage" in t ->
             "Não achei um vídeo nesse link."
         "Private" in t || "private" in t -> "Esse conteúdo é privado."
@@ -277,7 +308,6 @@ fun mensagemDeErro(e: Throwable): String {
             "Esse vídeo não existe ou foi removido. Se o link veio de um print, confira as letras."
         "Unable to resolve host" in t || "Network" in t || "timed out" in t -> "Sem conexão com a internet."
         "No space" in t -> "Sem espaço no celular."
-        "Sign in to confirm" in t -> "O YouTube pediu confirmação. Atualize o motor e tente de novo."
         else -> t.lineSequence().lastOrNull { it.contains("ERROR") }?.substringAfter("ERROR:")?.trim()
             ?.take(160) ?: "Não deu certo. Atualize o motor e tente de novo."
     }

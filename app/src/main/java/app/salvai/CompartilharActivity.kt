@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.AlertDialog
@@ -103,6 +104,7 @@ class CompartilharActivity : ComponentActivity() {
 
         AlertDialog(
             onDismissRequest = { finish() },
+            icon = { Icon(Icons.Rounded.Download, null, tint = MaterialTheme.colorScheme.primary) },
             title = { Text(if (links.size == 1) "Salvar com o Salvaí" else "${links.size} links encontrados") },
             text = {
                 if (links.size == 1) {
