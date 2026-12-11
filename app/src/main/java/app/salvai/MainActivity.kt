@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,13 +26,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
@@ -48,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -70,7 +73,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -116,14 +118,42 @@ private fun Tela(linkInicial: String?) {
         if (Build.VERSION.SDK_INT >= 33) pedirNotificacao.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    val links = remember(link) { extrairLinks(link) }
+    var lendo by remember { mutableStateOf(false) }
+
     fun comecar() {
-        val url = extrairLink(link)
-        if (url == null) {
+        if (links.isEmpty()) {
             escopo.launch { aviso.showSnackbar("Cole um link que comece com http") }
             return
         }
-        baixar(contexto, url, soAudio)
+        baixar(contexto, links, soAudio)
         link = ""
+        if (links.size > 1) escopo.launch { aviso.showSnackbar("${links.size} downloads na fila") }
+    }
+
+    // Prints e a conversa exportada do WhatsApp: os links achados entram no campo, para conferir
+    fun lerArquivos(uris: List<Uri>, prints: Boolean) {
+        if (uris.isEmpty()) return
+        lendo = true
+        escopo.launch {
+            val achados = linksDeArquivos(contexto, uris).filter { it !in links }
+            lendo = false
+            if (achados.isEmpty()) {
+                aviso.showSnackbar("Não achei nenhum link")
+            } else {
+                link = (links + achados).joinToString("\n")
+                aviso.showSnackbar(
+                    "${achados.size} link(s) encontrado(s). " +
+                        if (prints) "A leitura de print pode trocar letras: confira antes de baixar." else "Confira e toque em Baixar.",
+                )
+            }
+        }
+    }
+    val escolherPrints = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) {
+        lerArquivos(it, prints = true)
+    }
+    val escolherConversa = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        lerArquivos(it, prints = false)
     }
 
     Scaffold(snackbarHost = { SnackbarHost(aviso) }) { espaco ->
@@ -161,6 +191,13 @@ private fun Tela(linkInicial: String?) {
                                     }
                                 },
                             )
+                            if (trabalhos.any { !it.state.isFinished }) DropdownMenuItem(
+                                text = { Text("Cancelar todos") },
+                                onClick = {
+                                    menu = false
+                                    WorkManager.getInstance(contexto).cancelAllWorkByTag(TAG_DOWNLOAD)
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Limpar a lista") },
                                 onClick = {
@@ -186,15 +223,22 @@ private fun Tela(linkInicial: String?) {
                             value = link,
                             onValueChange = { link = it },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Link do vídeo") },
-                            placeholder = { Text("https://…") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                            keyboardActions = KeyboardActions(onGo = { comecar() }),
+                            label = { Text("Links") },
+                            placeholder = { Text("Cole um ou vários links") },
+                            minLines = 1,
+                            maxLines = 6,
+                            supportingText = if (links.size > 1) {
+                                { Text("${links.size} links") }
+                            } else null,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                             trailingIcon = {
                                 IconButton(onClick = {
                                     val cm = contexto.getSystemService(ClipboardManager::class.java)
-                                    cm.primaryClip?.getItemAt(0)?.coerceToText(contexto)?.toString()?.let { link = it.trim() }
+                                    cm.primaryClip?.getItemAt(0)?.coerceToText(contexto)?.toString()?.let { colado ->
+                                        // Soma ao que já está no campo: dá para colar vários, um de cada vez
+                                        val novos = extrairLinks(colado).filter { it !in links }
+                                        link = if (links.isEmpty()) colado.trim() else (links + novos).joinToString("\n")
+                                    }
                                 }) { Icon(Icons.Rounded.ContentPaste, "Colar") }
                             },
                         )
@@ -210,14 +254,47 @@ private fun Tela(linkInicial: String?) {
                                 icon = { Icon(Icons.Rounded.MusicNote, null, Modifier.size(18.dp)) },
                             ) { Text("Só áudio") }
                         }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    escolherPrints.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                enabled = !lendo,
+                                modifier = Modifier.weight(1f).height(48.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Image, null, Modifier.size(18.dp))
+                                Text(" Ler prints")
+                            }
+                            OutlinedButton(
+                                onClick = { escolherConversa.launch(arrayOf("text/*", "application/zip")) },
+                                enabled = !lendo,
+                                modifier = Modifier.weight(1f).height(48.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Forum, null, Modifier.size(18.dp))
+                                Text(" Conversa")
+                            }
+                        }
+                        if (lendo) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text("  Procurando links…", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         Button(
                             onClick = { comecar() },
-                            enabled = link.isNotBlank(),
+                            enabled = links.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth().height(52.dp),
                         ) {
                             Icon(Icons.Rounded.Download, null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Baixar", fontWeight = FontWeight.Bold)
+                            Text(
+                                if (links.size > 1) "Baixar ${links.size} links" else "Baixar",
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                 }
@@ -226,8 +303,11 @@ private fun Tela(linkInicial: String?) {
             if (trabalhos.isEmpty()) {
                 item {
                     Text(
-                        "Dica: no Instagram, TikTok ou YouTube, toque em Compartilhar e escolha “Salvar com o Salvaí”. " +
-                            "Os vídeos vão para a galeria, na pasta Filmes/Salvaí; os áudios, para Música/Salvaí.",
+                        "Dicas:\n" +
+                            "• No Instagram, TikTok ou YouTube, toque em Compartilhar → “Salvar com o Salvaí”.\n" +
+                            "• Vários de uma vez: cole todos os links no campo, compartilhe prints, " +
+                            "ou no WhatsApp abra a conversa → ⋮ → Mais → Exportar conversa → Salvaí.\n" +
+                            "• Os downloads entram numa fila, dois por vez. Vídeos vão para Filmes/Salvaí; áudios, para Música/Salvaí.",
                         modifier = Modifier.padding(top = 8.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
@@ -242,14 +322,28 @@ private fun Tela(linkInicial: String?) {
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                items(trabalhos.sortedBy { ordem(it.state) }, key = { it.id }) { ItemDownload(it) }
+                val pendentes = trabalhos.count { !it.state.isFinished }
+                if (pendentes > 1) {
+                    item {
+                        Text(
+                            "$pendentes na fila",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                // Os que estão baixando, depois a fila na ordem em que vai andar, depois os prontos (mais novos primeiro)
+                val emOrdem = trabalhos.sortedWith(
+                    compareBy<WorkInfo>({ ordem(it) }, { if (it.state.isFinished) -ordemDe(it.tags) else ordemDe(it.tags) }),
+                )
+                items(emOrdem, key = { it.id }) { ItemDownload(it) }
             }
         }
     }
 }
 
-private fun ordem(s: WorkInfo.State) = when (s) {
-    WorkInfo.State.RUNNING -> 0
+private fun ordem(info: WorkInfo) = when (info.state) {
+    WorkInfo.State.RUNNING -> if (info.progress.getBoolean(CHAVE_NA_FILA, false)) 1 else 0
     WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> 1
     WorkInfo.State.FAILED -> 2
     else -> 3
@@ -276,7 +370,9 @@ private fun ItemDownload(info: WorkInfo) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     val (texto, cor) = when (info.state) {
-                        WorkInfo.State.RUNNING ->
+                        WorkInfo.State.RUNNING -> if (info.progress.getBoolean(CHAVE_NA_FILA, false)) {
+                            "Na fila" to MaterialTheme.colorScheme.onSurfaceVariant
+                        } else
                             (if (pct >= 100) "Finalizando…" else if (pct > 0) "Baixando · $pct%" else "Preparando…") to
                                 MaterialTheme.colorScheme.primary
                         WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Na fila (esperando internet)" to MaterialTheme.colorScheme.onSurfaceVariant
@@ -319,7 +415,7 @@ private fun ItemDownload(info: WorkInfo) {
                     else -> {}
                 }
             }
-            if (info.state == WorkInfo.State.RUNNING) {
+            if (info.state == WorkInfo.State.RUNNING && !info.progress.getBoolean(CHAVE_NA_FILA, false)) {
                 if (pct in 1..99) {
                     LinearProgressIndicator(progress = { pct / 100f }, Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp, bottom = 4.dp))
                 } else {

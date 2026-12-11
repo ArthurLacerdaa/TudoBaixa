@@ -27,6 +27,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.resume
@@ -41,18 +43,30 @@ const val CHAVE_URI = "uri"
 const val CHAVE_ERRO = "erro"
 const val CHAVE_TIPO = "tipo"
 
-/** Primeiro link http(s) de um texto: os apps costumam compartilhar "Olha isso! https://…". */
-fun extrairLink(texto: String?): String? =
-    texto?.let { Regex("""https?://\S+""").find(it)?.value?.trimEnd('.', ',', ')', '"', '\'') }
+const val PREFIXO_ORDEM = "ordem:"
+const val CHAVE_NA_FILA = "na_fila"
 
-fun baixar(contexto: Context, url: String, soAudio: Boolean) {
-    val pedido = OneTimeWorkRequestBuilder<BaixarWorker>()
-        .setInputData(workDataOf(CHAVE_URL to url, CHAVE_AUDIO to soAudio))
-        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-        .addTag(TAG_DOWNLOAD)
-        .build()
-    WorkManager.getInstance(contexto).enqueue(pedido)
+/** Quantos downloads rodam ao mesmo tempo; o resto espera a vez, na ordem em que chegou. */
+private val vez = Semaphore(2)
+
+fun baixar(contexto: Context, url: String, soAudio: Boolean) = baixar(contexto, listOf(url), soAudio)
+
+fun baixar(contexto: Context, urls: List<String>, soAudio: Boolean) {
+    val agora = System.currentTimeMillis()
+    val pedidos = urls.distinct().mapIndexed { i, url ->
+        OneTimeWorkRequestBuilder<BaixarWorker>()
+            .setInputData(workDataOf(CHAVE_URL to url, CHAVE_AUDIO to soAudio))
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .addTag(TAG_DOWNLOAD)
+            .addTag(PREFIXO_ORDEM + (agora + i)) // para a lista mostrar na ordem da fila
+            .build()
+    }
+    if (pedidos.isNotEmpty()) WorkManager.getInstance(contexto).enqueue(pedidos)
 }
+
+/** Posição na fila de um download (menor = entrou antes). */
+fun ordemDe(tags: Set<String>): Long =
+    tags.firstOrNull { it.startsWith(PREFIXO_ORDEM) }?.removePrefix(PREFIXO_ORDEM)?.toLongOrNull() ?: 0L
 
 class BaixarWorker(contexto: Context, params: WorkerParameters) : CoroutineWorker(contexto, params) {
 
@@ -66,8 +80,13 @@ class BaixarWorker(contexto: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val url = inputData.getString(CHAVE_URL) ?: return Result.failure()
         val soAudio = inputData.getBoolean(CHAVE_AUDIO, false)
-        runCatching { setForeground(getForegroundInfo()) }
+        setProgress(workDataOf(CHAVE_NA_FILA to true))
+        return vez.withPermit { baixarAgora(url, soAudio) }
+    }
 
+    private suspend fun baixarAgora(url: String, soAudio: Boolean): Result {
+        setProgress(workDataOf(CHAVE_NA_FILA to false))
+        runCatching { setForeground(getForegroundInfo()) }
         val pasta = File(applicationContext.cacheDir, "baixando/$id").apply { mkdirs() }
         return try {
             Motor.esperar()
@@ -253,7 +272,9 @@ fun mensagemDeErro(e: Throwable): String {
         "Private" in t || "private" in t -> "Esse conteúdo é privado."
         "login" in t.lowercase() || "cookies" in t.lowercase() ->
             "O site pediu login para esse conteúdo. Tente atualizar o motor; se continuar, ele só abre logado."
-        "not available" in t.lowercase() || "removed" in t.lowercase() -> "Esse conteúdo não está disponível."
+        "truncated" in t || "Incomplete YouTube ID" in t || "unavailable" in t.lowercase() ||
+            "not available" in t.lowercase() || "removed" in t.lowercase() || "does not exist" in t ->
+            "Esse vídeo não existe ou foi removido. Se o link veio de um print, confira as letras."
         "Unable to resolve host" in t || "Network" in t || "timed out" in t -> "Sem conexão com a internet."
         "No space" in t -> "Sem espaço no celular."
         "Sign in to confirm" in t -> "O YouTube pediu confirmação. Atualize o motor e tente de novo."

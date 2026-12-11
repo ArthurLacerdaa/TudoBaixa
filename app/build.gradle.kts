@@ -68,6 +68,9 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$ytdl")
 
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
+    // Lê o texto dos prints no próprio aparelho (modelo embutido, funciona sem internet)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")

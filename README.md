@@ -4,6 +4,18 @@ Salva vídeos e áudios de links no celular. No Instagram, TikTok, YouTube, X ou
 toque em **Compartilhar → Salvar com o Salvaí**, escolha **Vídeo** ou **Só o áudio (MP3)**, e pronto:
 o arquivo vai para a galeria (`Filmes/Salvaí`) ou para as músicas (`Música/Salvaí`).
 
+## Vários de uma vez
+
+A ideia principal: juntar um monte de links e deixar baixando.
+
+- **Colar vários links** no campo (um por linha ou misturados com texto): o botão vira “Baixar N links”.
+- **Conversa do WhatsApp**: na conversa, ⋮ → Mais → Exportar conversa → *sem mídia* → Salvaí.
+  Ele lê o `.txt` (ou o `.zip`), tira os links repetidos e mostra a lista para desmarcar o que não quer.
+- **Prints**: compartilhe um ou vários prints com o Salvaí (ou use **Ler prints**). O texto é lido no
+  próprio celular, sem internet, e links quebrados em duas linhas são juntados.
+  A leitura de imagem pode trocar letras (`w`/`W`, `l`/`I`): confira os links antes de baixar.
+- Os downloads entram numa **fila, dois por vez**. Dá para cancelar um ou todos.
+
 > Antes se chamava **TudoBaixa** e dependia de um servidor na nuvem. Os sites de vídeo bloqueiam
 > servidores gratuitos de nuvem, então o download falhava. O Salvaí roda o
 > [yt-dlp](https://github.com/yt-dlp/yt-dlp) **no próprio celular**, pela internet de quem usa:
@@ -12,6 +24,7 @@ o arquivo vai para a galeria (`Filmes/Salvaí`) ou para as músicas (`Música/Sa
 ## Como funciona
 
 - **Kotlin + Jetpack Compose**, um app Android nativo e pequeno.
+- **ML Kit Text Recognition** (modelo embutido) lê os links dos prints sem mandar a imagem para lugar nenhum.
 - **[youtubedl-android](https://github.com/JunkFood02/youtubedl-android)** traz o yt-dlp com Python e
   ffmpeg embutidos (é por isso que o APK tem cerca de 65 MB).
 - O download roda no **WorkManager**: continua com a tela desligada, mostra o progresso na notificação,
